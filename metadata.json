@@ -1,0 +1,8 @@
+{
+  "name": "BudgetBuddy",
+  "description": "A comprehensive expense manager and budgeting app to track spending, set monthly goals, and visualize financial habits.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
