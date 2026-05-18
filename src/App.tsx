@@ -360,6 +360,7 @@ export default function App() {
                     placeholder="0.00" 
                     className="bg-transparent border-none p-0 h-auto text-2xl font-mono focus-visible:ring-0 placeholder:text-white/20"
                     value={newExpense.amount}
+                    onWheel={(e) => e.currentTarget.blur()}
                     onChange={(e) => setNewExpense({...newExpense, amount: e.target.value})}
                   />
                 </div>
@@ -449,9 +450,19 @@ export default function App() {
                     </div>
                     <div className="text-right">
                        <p className="font-bold text-sm text-red-500">-{profile?.currency || '$'}{e.amount.toLocaleString()}</p>
-                       <div className="flex gap-2 justify-end opacity-0 group-hover:opacity-100 transition-opacity">
-                         <button onClick={() => handleStartEdit(e)} className="text-[10px] text-gray-300 hover:text-blue-500 transition-colors uppercase font-black">Edit</button>
-                         <button onClick={() => expenseService.deleteExpense(e.id)} className="text-[10px] text-gray-300 hover:text-red-400 transition-colors uppercase font-black">Remove</button>
+                       <div className="flex gap-1 justify-end md:opacity-0 md:group-hover:opacity-100 transition-opacity">
+                         <button 
+                          onClick={() => handleStartEdit(e)} 
+                          className="p-1.5 text-gray-400 hover:text-blue-500 transition-colors rounded-lg hover:bg-blue-50/50"
+                        >
+                          <Edit2 className="w-3.5 h-3.5" />
+                        </button>
+                        <button 
+                          onClick={() => expenseService.deleteExpense(e.id)} 
+                          className="p-1.5 text-gray-400 hover:text-red-500 transition-colors rounded-lg hover:bg-red-50/50"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
                        </div>
                     </div>
                   </motion.div>
@@ -678,6 +689,7 @@ export default function App() {
                 placeholder="0.00" 
                 className="bg-transparent border-none p-0 h-auto text-2xl font-mono focus-visible:ring-0 placeholder:text-white/20 text-white"
                 value={editForm.amount}
+                onWheel={(e) => e.currentTarget.blur()}
                 onChange={(e) => setEditForm({...editForm, amount: e.target.value})}
               />
             </div>
@@ -781,12 +793,12 @@ export default function App() {
                       -{profile?.currency || '$'}{e.amount.toLocaleString()}
                     </TableCell>
                     <TableCell className="text-right">
-                      <div className="flex gap-2 justify-end opacity-0 group-hover:opacity-100 transition-opacity">
-                        <Button variant="ghost" size="icon" className="h-8 w-8 text-gray-300 hover:text-blue-500" onClick={() => { handleStartEdit(e); setIsViewingHistory(false); }}>
-                          <Edit2 className="h-3 w-3" />
+                      <div className="flex gap-2 justify-end md:opacity-0 md:group-hover:opacity-100 transition-opacity">
+                        <Button variant="ghost" size="icon" className="h-8 w-8 text-gray-400 hover:text-blue-500 hover:bg-blue-50" onClick={() => { handleStartEdit(e); setIsViewingHistory(false); }}>
+                          <Edit2 className="h-3.5 w-3.5" />
                         </Button>
-                        <Button variant="ghost" size="icon" className="h-8 w-8 text-gray-300 hover:text-red-500" onClick={() => expenseService.deleteExpense(e.id)}>
-                          <Trash2 className="h-3 w-3" />
+                        <Button variant="ghost" size="icon" className="h-8 w-8 text-gray-400 hover:text-red-500 hover:bg-red-50" onClick={() => expenseService.deleteExpense(e.id)}>
+                          <Trash2 className="h-3.5 w-3.5" />
                         </Button>
                       </div>
                     </TableCell>
