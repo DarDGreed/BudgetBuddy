@@ -10,11 +10,13 @@ const ai = new GoogleGenAI({
 });
 
 export const geminiService = {
-  async getBudgetTips(expenses: any[], budget: number) {
+  async getBudgetTips(expenses: any[], budget: number, currency: string) {
     const prompt = `
-      I have a monthly budget of $${budget}. 
+      I have a monthly budget of ${currency}${budget}. 
       Here are my recent expenses: ${JSON.stringify(expenses)}.
+      The user is using ${currency} as their currency symbol.
       Please provide 3 concise and actionable budgeting tips based on my spending habits. 
+      Use the ${currency} symbol in your tips where appropriate.
       Format the response as a JSON array of strings.
     `;
 

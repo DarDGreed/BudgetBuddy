@@ -15,8 +15,8 @@ async function startServer() {
   // API Routes
   app.post("/api/tips", async (req, res) => {
     try {
-      const { expenses, budget } = req.body;
-      const tips = await geminiService.getBudgetTips(expenses, budget);
+      const { expenses, budget, currency } = req.body;
+      const tips = await geminiService.getBudgetTips(expenses, budget, currency || "$");
       res.json({ tips });
     } catch (error) {
       console.error(error);

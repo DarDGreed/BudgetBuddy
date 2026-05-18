@@ -153,5 +153,16 @@ export const expenseService = {
     } catch (error) {
       handleFirestoreError(error, OperationType.DELETE, path);
     }
+  },
+
+  async updateExpense(expenseId: string, updates: Partial<Omit<Expense, 'id' | 'createdAt'>>) {
+    const path = `expenses/${expenseId}`;
+    try {
+      await updateDoc(doc(db, path), {
+        ...updates,
+      });
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, path);
+    }
   }
 };

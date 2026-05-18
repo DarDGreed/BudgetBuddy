@@ -10,7 +10,8 @@ import {
 import { 
   Wallet, Plus, Trash2, LogOut, TrendingDown, 
   ChevronRight, Calendar as CalendarIcon, PieChart as PieChartIcon, 
-  Settings as SettingsIcon, BrainCircuit, Loader2, Sparkles, AlertCircle
+  Settings as SettingsIcon, BrainCircuit, Loader2, Sparkles, AlertCircle, RefreshCw,
+  Edit2
 } from 'lucide-react';
 import { format, startOfMonth, endOfMonth, isWithinInterval } from 'date-fns';
 import { motion, AnimatePresence } from 'motion/react';
@@ -34,11 +35,21 @@ export default function App() {
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const [loading, setLoading] = useState(true);
   const [isAddingExpense, setIsAddingExpense] = useState(false);
+  const [isEditingExpense, setIsEditingExpense] = useState(false);
+  const [isViewingHistory, setIsViewingHistory] = useState(false);
+  const [editingExpense, setEditingExpense] = useState<Expense | null>(null);
   const [aiTips, setAiTips] = useState<string[]>([]);
   const [isAiLoading, setIsAiLoading] = useState(false);
 
   // Form states
   const [newExpense, setNewExpense] = useState({
+    amount: '',
+    category: 'Others',
+    description: '',
+    date: new Date()
+  });
+
+  const [editForm, setEditForm] = useState({
     amount: '',
     category: 'Others',
     description: '',
@@ -86,6 +97,31 @@ export default function App() {
 
     setNewExpense({ amount: '', category: 'Others', description: '', date: new Date() });
     setIsAddingExpense(false);
+  };
+
+  const handleStartEdit = (expense: Expense) => {
+    setEditingExpense(expense);
+    setEditForm({
+      amount: expense.amount.toString(),
+      category: expense.category,
+      description: expense.description,
+      date: expense.date.toDate ? expense.date.toDate() : new Date(expense.date)
+    });
+    setIsEditingExpense(true);
+  };
+
+  const handleUpdateExpense = async () => {
+    if (!editingExpense || !editForm.amount) return;
+
+    await expenseService.updateExpense(editingExpense.id, {
+      amount: parseFloat(editForm.amount),
+      category: editForm.category,
+      description: editForm.description,
+      date: editForm.date
+    });
+
+    setIsEditingExpense(false);
+    setEditingExpense(null);
   };
 
   const handleUpdateCurrency = async (newCurrency: string) => {
@@ -163,7 +199,11 @@ export default function App() {
       const response = await fetch('/api/tips', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ expenses: currentMonthExpenses, budget: currentMonthBudget })
+        body: JSON.stringify({ 
+          expenses: currentMonthExpenses, 
+          budget: currentMonthBudget,
+          currency: profile?.currency || '$'
+        })
       });
       const data = await response.json();
       setAiTips(data.tips);
@@ -409,7 +449,10 @@ export default function App() {
                     </div>
                     <div className="text-right">
                        <p className="font-bold text-sm text-red-500">-{profile?.currency || '$'}{e.amount.toLocaleString()}</p>
-                       <button onClick={() => expenseService.deleteExpense(e.id)} className="text-[10px] text-gray-300 hover:text-red-400 transition-colors opacity-0 group-hover:opacity-100 uppercase font-black">Remove</button>
+                       <div className="flex gap-2 justify-end opacity-0 group-hover:opacity-100 transition-opacity">
+                         <button onClick={() => handleStartEdit(e)} className="text-[10px] text-gray-300 hover:text-blue-500 transition-colors uppercase font-black">Edit</button>
+                         <button onClick={() => expenseService.deleteExpense(e.id)} className="text-[10px] text-gray-300 hover:text-red-400 transition-colors uppercase font-black">Remove</button>
+                       </div>
                     </div>
                   </motion.div>
                 ))}
@@ -424,7 +467,10 @@ export default function App() {
               )}
             </div>
             <div className="mt-6 pt-4 border-t border-gray-100">
-               <button className="w-full text-center text-sm font-bold text-gray-400 hover:text-gray-900 transition-colors">
+               <button 
+                onClick={() => setIsViewingHistory(true)}
+                className="w-full text-center text-sm font-bold text-gray-400 hover:text-gray-900 transition-colors"
+               >
                  View History Detail
                </button>
             </div>
@@ -492,7 +538,20 @@ export default function App() {
           >
             <div className="flex items-center justify-between mb-6">
               <h3 className="text-lg font-bold text-[#0369A1]">AI Advisor</h3>
-              <Sparkles className="w-5 h-5 text-[#0EA5E9]" />
+              <div className="flex items-center gap-2">
+                {aiTips.length > 0 && !isAiLoading && (
+                  <Button 
+                    variant="ghost" 
+                    size="icon" 
+                    className="h-8 w-8 rounded-full text-blue-500 hover:bg-blue-100/50 transition-transform active:rotate-180 duration-500"
+                    onClick={fetchAiTips}
+                    title="Get new advice"
+                  >
+                    <RefreshCw className="h-4 w-4" />
+                  </Button>
+                )}
+                <Sparkles className="w-5 h-5 text-[#0EA5E9]" />
+              </div>
             </div>
             
             <div className="flex-grow space-y-4">
@@ -601,6 +660,150 @@ export default function App() {
           </p>
         </div>
       </footer>
+
+      {/* Edit Dialog */}
+      <Dialog open={isEditingExpense} onOpenChange={setIsEditingExpense}>
+        <DialogContent className="sm:max-w-[425px] bg-[#1A1C1E] text-white border-white/10 rounded-[32px]">
+          <DialogHeader>
+            <DialogTitle className="text-xl font-bold flex items-center gap-2">
+              <Edit2 className="w-5 h-5 text-[#3B82F6]" />
+              Edit Transaction
+            </DialogTitle>
+          </DialogHeader>
+          <div className="space-y-4 py-4">
+            <div className="bg-white/5 rounded-2xl p-4 border border-white/10 space-y-1">
+              <Label className="text-[10px] uppercase tracking-widest text-white/40">Amount</Label>
+              <Input 
+                type="number" 
+                placeholder="0.00" 
+                className="bg-transparent border-none p-0 h-auto text-2xl font-mono focus-visible:ring-0 placeholder:text-white/20 text-white"
+                value={editForm.amount}
+                onChange={(e) => setEditForm({...editForm, amount: e.target.value})}
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <div className="bg-white/5 rounded-2xl p-3 border border-white/10">
+                <Label className="text-[10px] uppercase tracking-widest text-white/40 mb-1 block">Category</Label>
+                <Select value={editForm.category} onValueChange={(v) => setEditForm({...editForm, category: v})}>
+                  <SelectTrigger className="bg-transparent border-none p-0 h-auto text-sm focus:ring-0 text-white">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent className="bg-[#2A2D31] border-white/10 text-white">
+                    {CATEGORIES.map(cat => <SelectItem key={cat} value={cat} className="hover:bg-white/10 focus:bg-white/10">{cat}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="bg-white/5 rounded-2xl p-3 border border-white/10">
+                <Label className="text-[10px] uppercase tracking-widest text-white/40 mb-1 block">Date</Label>
+                <Popover>
+                  <PopoverTrigger className="text-sm font-medium hover:text-[#3B82F6] transition-colors">
+                    {format(editForm.date, "MMM dd, yyyy")}
+                  </PopoverTrigger>
+                  <PopoverContent className="w-auto p-0 border-white/10 bg-[#1A1C1E]">
+                    <Calendar
+                      mode="single"
+                      selected={editForm.date}
+                      onSelect={(d) => d && setEditForm({...editForm, date: d})}
+                      className="bg-[#1A1C1E] text-white"
+                    />
+                  </PopoverContent>
+                </Popover>
+              </div>
+            </div>
+            <div className="bg-white/5 rounded-2xl p-3 border border-white/10">
+              <Input 
+                placeholder="Brief description..." 
+                className="bg-transparent border-none p-0 h-auto text-sm focus-visible:ring-0 placeholder:text-white/20 text-white"
+                value={editForm.description}
+                onChange={(e) => setEditForm({...editForm, description: e.target.value})}
+              />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button 
+              onClick={handleUpdateExpense}
+              className="w-full bg-[#3B82F6] hover:bg-blue-600 h-14 rounded-2xl font-bold shadow-lg shadow-blue-500/20 transition-all active:scale-95 text-white"
+            >
+              Update Transaction
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* History Detail Dialog */}
+      <Dialog open={isViewingHistory} onOpenChange={setIsViewingHistory}>
+        <DialogContent className="sm:max-w-[700px] max-h-[80vh] overflow-hidden flex flex-col bg-white rounded-[32px] p-0 border-none shadow-2xl">
+          <DialogHeader className="p-8 pb-4">
+            <DialogTitle className="text-2xl font-black tracking-tight flex items-center justify-between">
+              <div>
+                <span>Transaction History</span>
+                <p className="text-sm font-medium text-gray-400 mt-1">{format(viewingDate, 'MMMM yyyy')}</p>
+              </div>
+              <div className="text-right">
+                <p className="text-[10px] font-black uppercase text-gray-400 tracking-widest">Total Spent</p>
+                <p className="text-xl text-red-500">-{profile?.currency || '$'}{totalSpent.toLocaleString()}</p>
+              </div>
+            </DialogTitle>
+          </DialogHeader>
+          
+          <div className="flex-grow overflow-y-auto px-8 pb-8 custom-scrollbar">
+            <Table>
+              <TableHeader>
+                <TableRow className="hover:bg-transparent border-gray-100">
+                  <TableHead className="text-[10px] font-black uppercase tracking-widest text-gray-400">Date</TableHead>
+                  <TableHead className="text-[10px] font-black uppercase tracking-widest text-gray-400">Category</TableHead>
+                  <TableHead className="text-[10px] font-black uppercase tracking-widest text-gray-400">Description</TableHead>
+                  <TableHead className="text-[10px] font-black uppercase tracking-widest text-gray-400 text-right">Amount</TableHead>
+                  <TableHead className="text-[10px] font-black uppercase tracking-widest text-gray-400 text-right">Actions</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {currentMonthExpenses.map((e) => (
+                  <TableRow key={e.id} className="hover:bg-gray-50/50 border-gray-50 transition-colors group">
+                    <TableCell className="text-xs font-medium text-gray-500">
+                      {format(e.date.toDate ? e.date.toDate() : new Date(e.date), 'MMM dd')}
+                    </TableCell>
+                    <TableCell>
+                      <span 
+                        className="text-[10px] font-bold px-2 py-1 rounded-full uppercase tracking-wider"
+                        style={{ 
+                          backgroundColor: `${CATEGORY_COLORS[e.category] || '#CBD5E1'}20`,
+                          color: CATEGORY_COLORS[e.category] || '#64748b'
+                        }}
+                      >
+                        {e.category}
+                      </span>
+                    </TableCell>
+                    <TableCell className="text-sm font-bold text-gray-900">
+                      {e.description || e.category}
+                    </TableCell>
+                    <TableCell className="text-sm font-bold text-red-500 text-right">
+                      -{profile?.currency || '$'}{e.amount.toLocaleString()}
+                    </TableCell>
+                    <TableCell className="text-right">
+                      <div className="flex gap-2 justify-end opacity-0 group-hover:opacity-100 transition-opacity">
+                        <Button variant="ghost" size="icon" className="h-8 w-8 text-gray-300 hover:text-blue-500" onClick={() => { handleStartEdit(e); setIsViewingHistory(false); }}>
+                          <Edit2 className="h-3 w-3" />
+                        </Button>
+                        <Button variant="ghost" size="icon" className="h-8 w-8 text-gray-300 hover:text-red-500" onClick={() => expenseService.deleteExpense(e.id)}>
+                          <Trash2 className="h-3 w-3" />
+                        </Button>
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                ))}
+                {currentMonthExpenses.length === 0 && (
+                  <TableRow>
+                    <TableCell colSpan={5} className="text-center py-12 text-gray-400 text-xs font-bold uppercase tracking-widest">
+                      No transactions in this period
+                    </TableCell>
+                  </TableRow>
+                )}
+              </TableBody>
+            </Table>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
