@@ -262,53 +262,55 @@ export default function App() {
   return (
     <div className="min-h-screen bg-[#F4F4F7] text-[#1A1C1E] font-sans">
       {/* Header Section */}
-      <header className="max-w-7xl mx-auto px-6 py-6 flex justify-between items-center">
+      <header className="max-w-7xl mx-auto px-6 py-6 flex justify-between items-center gap-4">
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 bg-[#3B82F6] rounded-xl flex items-center justify-center shadow-lg transform -rotate-3 hover:rotate-0 transition-transform">
+          <div className="w-10 h-10 bg-[#3B82F6] rounded-xl flex items-center justify-center shadow-lg transform -rotate-3 hover:rotate-0 transition-transform flex-shrink-0">
             <Wallet className="h-6 w-6 text-white" />
           </div>
-          <h1 className="text-2xl font-bold tracking-tight">BudgetBuddy</h1>
+          <h1 className="text-xl sm:text-2xl font-bold tracking-tight">BudgetBuddy</h1>
         </div>
-        <div className="flex items-center gap-4">
+        <div className="flex items-center gap-3">
           <div className="flex items-center bg-white border border-gray-200 rounded-full px-2 py-1 gap-2 shadow-sm">
-            <Select value={viewingMonth} onValueChange={setViewingMonth}>
-              <SelectTrigger className="h-8 border-none bg-transparent focus:ring-0 text-sm font-medium text-gray-500 w-[160px]">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {Array.from({ length: 24 }, (_, i) => {
-                  const d = new Date();
-                  d.setMonth(d.getMonth() - 12 + i);
-                  const key = format(d, 'yyyy-MM');
-                  return (
-                    <SelectItem key={key} value={key}>{format(d, 'MMMM yyyy')}</SelectItem>
-                  );
-                })}
-              </SelectContent>
-            </Select>
-            <div className="w-px h-4 bg-gray-200"></div>
             <img src={user.photoURL || ''} alt="" className="w-6 h-6 rounded-full" />
+            <div className="w-px h-4 bg-gray-200"></div>
+            <button onClick={() => firebaseLogout()} className="p-1 hover:text-red-500 transition-colors">
+              <LogOut className="w-4 h-4" />
+            </button>
           </div>
-          <Button variant="ghost" size="icon" className="rounded-full bg-white border border-gray-200" onClick={() => firebaseLogout()}>
-            <LogOut className="w-4 h-4 text-gray-500" />
-          </Button>
         </div>
       </header>
 
       <main className="max-w-7xl mx-auto px-6 pb-12">
         {/* Main Bento Grid */}
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-6">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-6 items-stretch">
           
           {/* Main Remaining Budget Card */}
           <motion.div 
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
-            className="md:col-span-8 lg:row-span-2 bg-white rounded-[32px] border border-gray-200 p-8 flex flex-col justify-between shadow-sm min-h-[300px]"
+            className="md:col-span-2 lg:col-span-8 bg-white rounded-[32px] border border-gray-200 p-8 flex flex-col justify-between shadow-sm min-h-[320px]"
           >
             <div>
-              <p className="text-xs font-bold text-gray-400 uppercase tracking-[0.2em]">Remaining Budget</p>
+              <div className="flex justify-between items-start mb-2">
+                <p className="text-xs font-bold text-gray-400 uppercase tracking-[0.2em]">Remaining Budget</p>
+                <Select value={viewingMonth} onValueChange={setViewingMonth}>
+                  <SelectTrigger className="h-9 border-none bg-gray-50 hover:bg-gray-100 rounded-2xl focus:ring-0 text-[11px] font-black uppercase tracking-wider text-gray-500 w-[160px] transition-colors">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent className="rounded-2xl border-gray-100 shadow-xl">
+                    {Array.from({ length: 24 }, (_, i) => {
+                      const d = new Date();
+                      d.setMonth(d.getMonth() - 12 + i);
+                      const key = format(d, 'yyyy-MM');
+                      return (
+                        <SelectItem key={key} value={key} className="text-xs font-bold uppercase tracking-wider">{format(d, 'MMMM yyyy')}</SelectItem>
+                      );
+                    })}
+                  </SelectContent>
+                </Select>
+              </div>
               <h2 className={cn(
-                "text-6xl font-black mt-2 tracking-tighter",
+                "text-6xl font-black tracking-tighter",
                 remainingBudget < 0 ? "text-red-500" : "text-gray-900"
               )}>
                 {remainingBudget < 0 ? '-' : ''}{profile?.currency || '$'}{Math.abs(remainingBudget).toLocaleString()}
@@ -345,7 +347,7 @@ export default function App() {
             initial={{ opacity: 0, x: 20 }}
             animate={{ opacity: 1, x: 0 }}
             transition={{ delay: 0.1 }}
-            className="md:col-span-4 lg:row-span-2 bg-[#1A1C1E] rounded-[32px] p-6 text-white flex flex-col justify-between shadow-xl"
+            className="md:col-span-2 lg:col-span-4 bg-[#1A1C1E] rounded-[32px] p-6 text-white flex flex-col justify-between shadow-xl min-h-[400px] lg:min-h-0"
           >
             <div>
               <h3 className="text-lg font-bold mb-4 flex items-center gap-2">
@@ -415,7 +417,7 @@ export default function App() {
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             transition={{ delay: 0.2 }}
-            className="md:col-span-4 lg:row-span-4 bg-white rounded-[32px] border border-gray-200 p-6 flex flex-col min-h-[400px] shadow-sm"
+            className="md:col-span-1 lg:col-span-4 bg-white rounded-[32px] border border-gray-200 p-6 flex flex-col min-h-[450px] shadow-sm"
           >
             <div className="flex items-center justify-between mb-6">
               <h3 className="text-lg font-bold">Recent Activity</h3>
@@ -492,7 +494,7 @@ export default function App() {
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             transition={{ delay: 0.3 }}
-            className="md:col-span-5 lg:row-span-4 bg-white rounded-[32px] border border-gray-200 p-6 flex flex-col min-h-[400px] shadow-sm"
+            className="md:col-span-1 lg:col-span-5 bg-white rounded-[32px] border border-gray-200 p-6 flex flex-col min-h-[450px] shadow-sm"
           >
             <div className="flex items-center justify-between mb-2">
               <h3 className="text-lg font-bold">Spending Habits</h3>
@@ -545,7 +547,7 @@ export default function App() {
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             transition={{ delay: 0.4 }}
-            className="md:col-span-3 lg:row-span-4 bg-[#F0F9FF] rounded-[32px] border border-[#BAE6FD] p-6 flex flex-col min-h-[400px] shadow-sm"
+            className="md:col-span-2 lg:col-span-3 bg-[#F0F9FF] rounded-[32px] border border-[#BAE6FD] p-6 flex flex-col min-h-[450px] shadow-sm"
           >
             <div className="flex items-center justify-between mb-6">
               <h3 className="text-lg font-bold text-[#0369A1]">AI Advisor</h3>
@@ -663,14 +665,7 @@ export default function App() {
         </div>
       </main>
 
-      <footer className="max-w-7xl mx-auto px-6 py-12 text-center">
-        <div className="flex flex-col items-center gap-4">
-          <div className="w-px h-12 bg-gradient-to-b from-transparent to-gray-200"></div>
-          <p className="text-[10px] font-black uppercase tracking-[0.4em] text-gray-300">
-            Powered by Gemini AI • Balanced 2026
-          </p>
-        </div>
-      </footer>
+
 
       {/* Edit Dialog */}
       <Dialog open={isEditingExpense} onOpenChange={setIsEditingExpense}>
