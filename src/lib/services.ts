@@ -74,7 +74,7 @@ export const userService = {
     }
   },
 
-  async updateBudget(uid: string, budget: number) {
+  async updateMonthlyBudget(uid: string, budget: number) {
     const path = `users/${uid}`;
     try {
       await updateDoc(doc(db, path), {
@@ -86,11 +86,11 @@ export const userService = {
     }
   },
 
-  async updateMonthlyBudget(uid: string, monthKey: string, budget: number) {
+  async updateBudget(uid: string, periodKey: string, budget: number) {
     const path = `users/${uid}`;
     try {
       await updateDoc(doc(db, path), {
-        [`budgets.${monthKey}`]: budget,
+        [`budgets.${periodKey}`]: budget,
         updatedAt: serverTimestamp(),
       });
     } catch (error) {
@@ -103,6 +103,18 @@ export const userService = {
     try {
       await updateDoc(doc(db, path), {
         currency,
+        updatedAt: serverTimestamp(),
+      });
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, path);
+    }
+  },
+
+  async updatePaySchedule(uid: string, schedule: { paySchedule: string, payDays?: number[], biWeeklyStart?: Date }) {
+    const path = `users/${uid}`;
+    try {
+      await updateDoc(doc(db, path), {
+        ...schedule,
         updatedAt: serverTimestamp(),
       });
     } catch (error) {

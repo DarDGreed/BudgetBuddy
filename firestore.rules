@@ -36,7 +36,10 @@ service cloud.firestore {
           && data.get('photoURL', '') is string
           && data.get('monthlyBudget', 0) is number
           && data.get('currency', '$') is string
-          && (data.get('budgets', {}) is map);
+          && (data.get('budgets', {}) is map)
+          && (data.get('paySchedule', 'Monthly') is string)
+          && (data.get('payDays', []) is list)
+          && (data.get('biWeeklyStart', request.time) is timestamp || data.get('biWeeklyStart', null) == null);
       }
 
       allow get: if isOwner(userId);
@@ -45,7 +48,7 @@ service cloud.firestore {
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
         && (incoming().keys().hasAll(['uid', 'email', 'displayName', 'photoURL', 'monthlyBudget', 'currency', 'createdAt', 'updatedAt']))
-        && (incoming().keys().size() >= 8 && incoming().keys().size() <= 9);
+        && (incoming().keys().size() >= 8 && incoming().keys().size() <= 12);
 
       allow update: if isOwner(userId)
         && isValidUser(incoming())
@@ -53,7 +56,10 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          incoming().diff(existing()).affectedKeys().hasOnly(['monthlyBudget', 'currency', 'displayName', 'photoURL', 'updatedAt', 'budgets'])
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'monthlyBudget', 'currency', 'displayName', 'photoURL', 
+            'updatedAt', 'budgets', 'paySchedule', 'payDays', 'biWeeklyStart'
+          ])
         );
     }
 

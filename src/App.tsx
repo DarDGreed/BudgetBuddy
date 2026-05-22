@@ -2,7 +2,8 @@ import React, { useState, useEffect } from 'react';
 import { onAuthStateChanged, User } from 'firebase/auth';
 import { auth, signInWithGoogle, logout as firebaseLogout } from './lib/firebase';
 import { userService, expenseService } from './lib/services';
-import { UserProfile, Expense, CATEGORIES, CATEGORY_COLORS, CURRENCIES } from './types';
+import { UserProfile, Expense, CATEGORIES, CATEGORY_COLORS, CURRENCIES, PaySchedule } from './types';
+import { getCurrentPeriod, DatePeriod, getRecentPeriods } from './lib/periodUtils';
 import { 
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, 
   PieChart, Pie, Cell, Legend 
@@ -10,10 +11,10 @@ import {
 import { 
   Wallet, Plus, Trash2, LogOut, TrendingDown, 
   ChevronRight, Calendar as CalendarIcon, PieChart as PieChartIcon, 
-  Settings as SettingsIcon, BrainCircuit, Loader2, Sparkles, AlertCircle, RefreshCw,
-  Edit2
+  Settings as SettingsIcon, Loader2, AlertCircle, RefreshCw,
+  Edit2, HelpCircle
 } from 'lucide-react';
-import { format, startOfMonth, endOfMonth, isWithinInterval } from 'date-fns';
+import { format, startOfMonth, endOfMonth, isWithinInterval, addDays, differenceInDays, isAfter } from 'date-fns';
 import { motion, AnimatePresence } from 'motion/react';
 
 // UI Components
@@ -38,8 +39,66 @@ export default function App() {
   const [isEditingExpense, setIsEditingExpense] = useState(false);
   const [isViewingHistory, setIsViewingHistory] = useState(false);
   const [editingExpense, setEditingExpense] = useState<Expense | null>(null);
-  const [aiTips, setAiTips] = useState<string[]>([]);
-  const [isAiLoading, setIsAiLoading] = useState(false);
+  const [isOnboardingOpen, setIsOnboardingOpen] = useState(false);
+  const [onboardingStep, setOnboardingStep] = useState(0);
+  const [isTourMinimized, setIsTourMinimized] = useState(false);
+
+  useEffect(() => {
+    if (user) {
+      const completed = localStorage.getItem('budgetbuddy_onboarding_completed');
+      if (completed !== 'true') {
+        setIsOnboardingOpen(true);
+        setOnboardingStep(0);
+      }
+    }
+  }, [user]);
+
+  useEffect(() => {
+    if (isOnboardingOpen) {
+      const idMap = [
+        "tour-remaining-budget",
+        "tour-quick-entry",
+        "tour-recent-activity",
+        "tour-spending-habits",
+        "tour-settings-cycle"
+      ];
+      const targetId = idMap[onboardingStep];
+      if (targetId) {
+        const timer = setTimeout(() => {
+          const el = document.getElementById(targetId);
+          if (el) {
+            const isMobile = window.innerWidth < 768;
+            el.scrollIntoView({ 
+              behavior: 'smooth', 
+              block: isMobile ? 'start' : 'center',
+              inline: 'nearest'
+            });
+          }
+        }, 80);
+        return () => clearTimeout(timer);
+      }
+    }
+  }, [onboardingStep, isOnboardingOpen]);
+
+  const handleSkipOnboarding = () => {
+    localStorage.setItem('budgetbuddy_onboarding_completed', 'true');
+    setIsOnboardingOpen(false);
+  };
+
+  const handleNextOnboarding = () => {
+    if (onboardingStep < 4) {
+      setOnboardingStep(prev => prev + 1);
+    } else {
+      localStorage.setItem('budgetbuddy_onboarding_completed', 'true');
+      setIsOnboardingOpen(false);
+    }
+  };
+
+  const handlePrevOnboarding = () => {
+    if (onboardingStep > 0) {
+      setOnboardingStep(prev => prev - 1);
+    }
+  };
 
   // Form states
   const [newExpense, setNewExpense] = useState({
@@ -55,9 +114,39 @@ export default function App() {
     description: '',
     date: new Date()
   });
-  const [planningMonth, setPlanningMonth] = useState(format(new Date(), 'yyyy-MM'));
+  const [planningPeriodId, setPlanningPeriodId] = useState('');
   const [planningBudget, setPlanningBudget] = useState('');
-  const [viewingMonth, setViewingMonth] = useState(format(new Date(), 'yyyy-MM'));
+  const [viewingPeriodId, setViewingPeriodId] = useState('');
+  const [isSettingPaySchedule, setIsSettingPaySchedule] = useState(false);
+  const [isEditingBudget, setIsEditingBudget] = useState(false);
+  const [payScheduleForm, setPayScheduleForm] = useState<{
+    paySchedule: PaySchedule;
+    payDays: string;
+    biWeeklyStart: Date;
+  }>({
+    paySchedule: 'Monthly',
+    payDays: '1',
+    biWeeklyStart: new Date()
+  });
+
+  const availablePeriods = getRecentPeriods(profile, 12, 6);
+  const currentPeriodNow = getCurrentPeriod(profile);
+
+  useEffect(() => {
+    if (!viewingPeriodId) {
+      setViewingPeriodId(currentPeriodNow.id);
+    }
+  }, [currentPeriodNow.id]);
+
+  useEffect(() => {
+    if (profile) {
+      setPayScheduleForm({
+        paySchedule: profile.paySchedule || 'Monthly',
+        payDays: profile.payDays?.join(',') || '1',
+        biWeeklyStart: profile.biWeeklyStart ? (profile.biWeeklyStart.toDate ? profile.biWeeklyStart.toDate() : new Date(profile.biWeeklyStart)) : new Date()
+      });
+    }
+  }, [profile]);
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (u) => {
@@ -130,89 +219,101 @@ export default function App() {
     setProfile(prev => prev ? { ...prev, currency: newCurrency } : null);
   };
 
-  const handleUpdateMonthlyBudget = async () => {
+  const handleUpdateMonthlyPlanning = async () => {
     if (!user || !planningBudget) return;
     const budget = parseFloat(planningBudget);
     if (isNaN(budget)) return;
-    await userService.updateMonthlyBudget(user.uid, planningMonth, budget);
+    const selectedPeriodId = planningPeriodId || currentPeriod.id;
+    await userService.updateBudget(user.uid, selectedPeriodId, budget);
     setProfile(prev => {
       if (!prev) return null;
       return {
         ...prev,
         budgets: {
           ...(prev.budgets || {}),
-          [planningMonth]: budget
+          [selectedPeriodId]: budget
         }
       };
     });
     setPlanningBudget('');
   };
 
-  const viewingDate = new Date(viewingMonth + '-02');
-  const currentMonthKey = viewingMonth;
-  const currentMonthBudget = profile?.budgets?.[currentMonthKey] ?? 0;
+  const handleUpdateBudget = async () => {
+    if (!user || !planningBudget) return;
+    const budget = parseFloat(planningBudget);
+    if (isNaN(budget)) return;
+    await userService.updateBudget(user.uid, currentPeriod.id, budget);
+    setProfile(prev => {
+      if (!prev) return null;
+      return {
+        ...prev,
+        budgets: {
+          ...(prev.budgets || {}),
+          [currentPeriod.id]: budget
+        }
+      };
+    });
+    setPlanningBudget('');
+    setIsEditingBudget(false);
+  };
 
-  const currentMonthExpenses = expenses.filter(e => {
+  const handleUpdatePaySchedule = async () => {
+    if (!user) return;
+    const days = payScheduleForm.payDays.split(',').map(d => parseInt(d.trim())).filter(d => !isNaN(d));
+    await userService.updatePaySchedule(user.uid, {
+      paySchedule: payScheduleForm.paySchedule,
+      payDays: days,
+      biWeeklyStart: payScheduleForm.biWeeklyStart
+    });
+    setProfile(prev => prev ? { 
+      ...prev, 
+      paySchedule: payScheduleForm.paySchedule,
+      payDays: days,
+      biWeeklyStart: payScheduleForm.biWeeklyStart
+    } : null);
+    setIsSettingPaySchedule(false);
+  };
+
+  const currentPeriod = availablePeriods.find(p => p.id === viewingPeriodId) || currentPeriodNow;
+  const currentPeriodBudget = profile?.budgets?.[currentPeriod.id] ?? 0;
+
+  const currentPeriodExpenses = expenses.filter(e => {
     const d = e.date.toDate ? e.date.toDate() : new Date(e.date);
     return isWithinInterval(d, {
-      start: startOfMonth(viewingDate),
-      end: endOfMonth(viewingDate)
+      start: currentPeriod.start,
+      end: currentPeriod.end
     });
   });
 
-  const totalSpent = currentMonthExpenses.reduce((acc, curr) => acc + curr.amount, 0);
-  const remainingBudget = currentMonthBudget - totalSpent;
-  const budgetPercentage = currentMonthBudget 
-    ? Math.min((totalSpent / currentMonthBudget) * 100, 100) 
+  const totalSpent = currentPeriodExpenses.reduce((acc, curr) => acc + curr.amount, 0);
+  const remainingBudget = currentPeriodBudget - totalSpent;
+  const budgetPercentage = currentPeriodBudget 
+    ? Math.min((totalSpent / currentPeriodBudget) * 100, 100) 
     : 0;
 
   const expensesByCategory = CATEGORIES.map(cat => ({
     name: cat,
-    value: currentMonthExpenses.filter(e => e.category === cat).reduce((acc, curr) => acc + curr.amount, 0)
+    value: currentPeriodExpenses.filter(e => e.category === cat).reduce((acc, curr) => acc + curr.amount, 0)
   })).filter(item => item.value > 0);
 
-  const dailySpending = Array.from({ length: 31 }, (_, i) => {
-    const date = startOfMonth(viewingDate);
-    date.setDate(i + 1);
-    if (date > endOfMonth(viewingDate)) return null;
+  const dailySpending = Array.from({ length: differenceInDays(currentPeriod.end, currentPeriod.start) + 1 }, (_, i) => {
+    const date = addDays(currentPeriod.start, i);
     const dayStr = format(date, 'dd');
-    const amount = expenses.filter(e => {
+    const amount = currentPeriodExpenses.filter(e => {
        const d = e.date.toDate ? e.date.toDate() : new Date(e.date);
        return format(d, 'yyyy-MM-dd') === format(date, 'yyyy-MM-dd');
     }).reduce((acc, curr) => acc + curr.amount, 0);
     return { name: dayStr, amount };
-  }).filter((item): item is { name: string; amount: number } => item !== null);
+  });
 
-  const isCurrentMonth = viewingMonth === format(new Date(), 'yyyy-MM');
-  const daysInMonthCount = dailySpending.length;
-  const daysPassed = isCurrentMonth ? new Date().getDate() : daysInMonthCount;
-  const daysRemaining = isCurrentMonth ? Math.max(1, daysInMonthCount - daysPassed) : 0; // Days left including today if current
+  const isCurrentPeriod = currentPeriod.id === currentPeriodNow.id;
+  const daysInPeriodCount = dailySpending.length;
+  const daysPassed = isWithinInterval(new Date(), { start: currentPeriod.start, end: currentPeriod.end }) 
+    ? differenceInDays(new Date(), currentPeriod.start) + 1 
+    : (isAfter(new Date(), currentPeriod.end) ? daysInPeriodCount : 0);
+  const daysRemaining = daysInPeriodCount - daysPassed;
 
-  const fetchAiTips = async () => {
-    if (expenses.length === 0) return;
-    setIsAiLoading(true);
-    try {
-      // In a real app, this would call /api/gemini/tips
-      // For this sandbox, I'll simulate the call assuming the server.ts handles it or I'll just use a mock for now
-      // Actually the prompt says "Gemini API key must still remain server-side".
-      // I'll create a server-side route in server.ts later.
-      const response = await fetch('/api/tips', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ 
-          expenses: currentMonthExpenses, 
-          budget: currentMonthBudget,
-          currency: profile?.currency || '$'
-        })
-      });
-      const data = await response.json();
-      setAiTips(data.tips);
-    } catch (e) {
-      console.error(e);
-    } finally {
-      setIsAiLoading(false);
-    }
-  };
+
 
   if (loading) {
     return (
@@ -238,7 +339,7 @@ export default function App() {
               <div className="space-y-2">
                 <CardTitle className="text-3xl font-bold tracking-tight">BudgetBuddy</CardTitle>
                 <CardDescription className="text-base">
-                  Effortless expense tracking and budget planning powered by AI.
+                  Effortless expense tracking and budget planning.
                 </CardDescription>
               </div>
             </CardHeader>
@@ -262,73 +363,97 @@ export default function App() {
   return (
     <div className="min-h-screen bg-[#F4F4F7] text-[#1A1C1E] font-sans">
       {/* Header Section */}
-      <header className="max-w-7xl mx-auto px-6 py-6 flex justify-between items-center gap-4">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 bg-[#3B82F6] rounded-xl flex items-center justify-center shadow-lg transform -rotate-3 hover:rotate-0 transition-transform flex-shrink-0">
-            <Wallet className="h-6 w-6 text-white" />
+      <header className="max-w-7xl mx-auto px-4 sm:px-6 py-3.5 sm:py-6 flex justify-between items-center gap-3">
+        <div className="flex items-center gap-2 sm:gap-3">
+          <div className="w-9 h-9 sm:w-10 sm:h-10 bg-[#3B82F6] rounded-xl flex items-center justify-center shadow-md sm:shadow-lg transform -rotate-3 hover:rotate-0 transition-transform flex-shrink-0">
+            <Wallet className="h-5 w-5 sm:h-6 sm:w-6 text-white" />
           </div>
-          <h1 className="text-xl sm:text-2xl font-bold tracking-tight">BudgetBuddy</h1>
+          <h1 className="text-lg sm:text-2xl font-bold tracking-tight">BudgetBuddy</h1>
         </div>
-        <div className="flex items-center gap-3">
-          <div className="flex items-center bg-white border border-gray-200 rounded-full px-2 py-1 gap-2 shadow-sm">
-            <img src={user.photoURL || ''} alt="" className="w-6 h-6 rounded-full" />
-            <div className="w-px h-4 bg-gray-200"></div>
-            <button onClick={() => firebaseLogout()} className="p-1 hover:text-red-500 transition-colors">
-              <LogOut className="w-4 h-4" />
+        <div className="flex items-center gap-2 sm:gap-3 flex-shrink-0">
+          <Button 
+            variant="ghost" 
+            size="sm" 
+            className="text-xs font-bold text-gray-500 hover:text-gray-900 hover:bg-white flex items-center gap-1 bg-white border border-gray-200 rounded-full px-2.5 sm:px-3.5 py-1.5 h-8 shadow-sm transition-all cursor-pointer"
+            onClick={() => {
+              setOnboardingStep(0);
+              setIsTourMinimized(false);
+              setIsOnboardingOpen(true);
+            }}
+          >
+            <HelpCircle className="w-3.5 h-3.5 text-gray-400" />
+            <span className="hidden sm:inline">App Guide</span>
+          </Button>
+          <div className="flex items-center bg-white border border-gray-200 rounded-full h-8 px-2 gap-1.5 sm:gap-2 shadow-sm flex-shrink-0">
+            <img src={user.photoURL || ''} alt="" className="w-5 h-5 sm:w-6 sm:h-6 rounded-full" />
+            <div className="w-px h-3.5 bg-gray-200"></div>
+            <button onClick={() => firebaseLogout()} className="p-1 hover:text-red-500 transition-colors cursor-pointer">
+              <LogOut className="w-3.5 h-3.5" />
             </button>
           </div>
         </div>
       </header>
 
-      <main className="max-w-7xl mx-auto px-6 pb-12">
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 pb-12 relative">
         {/* Main Bento Grid */}
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-6 items-stretch">
           
           {/* Main Remaining Budget Card */}
           <motion.div 
+            id="tour-remaining-budget"
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
-            className="md:col-span-2 lg:col-span-8 bg-white rounded-[32px] border border-gray-200 p-8 flex flex-col justify-between shadow-sm min-h-[320px]"
+            className={cn(
+              "md:col-span-2 lg:col-span-8 bg-white rounded-[32px] border border-gray-200 p-6 md:p-8 flex flex-col justify-between shadow-sm h-full transition-all duration-300 scroll-mt-24",
+              isOnboardingOpen && onboardingStep === 0 ? "relative z-[100] ring-4 ring-blue-500 ring-offset-4 shadow-2xl scale-[1.01]" : ""
+            )}
           >
-            <div>
-              <div className="flex justify-between items-start mb-2">
-                <p className="text-xs font-bold text-gray-400 uppercase tracking-[0.2em]">Remaining Budget</p>
-                <Select value={viewingMonth} onValueChange={setViewingMonth}>
-                  <SelectTrigger className="h-9 border-none bg-gray-50 hover:bg-gray-100 rounded-2xl focus:ring-0 text-[11px] font-black uppercase tracking-wider text-gray-500 w-[160px] transition-colors">
+            <div className="flex flex-col items-center">
+              <div className="flex flex-col items-center gap-4 mb-6 w-full">
+                <div className="text-center">
+                  <p className="text-[10px] md:text-xs font-bold text-gray-400 uppercase tracking-[0.2em]">Remaining Budget</p>
+                  <p className="text-[9px] md:text-[10px] font-bold text-blue-400 uppercase tracking-widest mt-0.5">{currentPeriod.label}</p>
+                </div>
+                <Select value={viewingPeriodId} onValueChange={setViewingPeriodId}>
+                  <SelectTrigger className="h-9 border-none bg-gray-50 hover:bg-gray-100 rounded-2xl focus:ring-0 text-[10px] md:text-[11px] font-black uppercase tracking-wider text-gray-500 w-full sm:max-w-md transition-colors">
                     <SelectValue />
                   </SelectTrigger>
-                  <SelectContent className="rounded-2xl border-gray-100 shadow-xl">
-                    {Array.from({ length: 24 }, (_, i) => {
-                      const d = new Date();
-                      d.setMonth(d.getMonth() - 12 + i);
-                      const key = format(d, 'yyyy-MM');
-                      return (
-                        <SelectItem key={key} value={key} className="text-xs font-bold uppercase tracking-wider">{format(d, 'MMMM yyyy')}</SelectItem>
-                      );
-                    })}
+                  <SelectContent className="rounded-2xl border-gray-100 shadow-xl min-w-[280px] sm:min-w-[350px]">
+                    {availablePeriods.map((p) => (
+                      <SelectItem key={p.id} value={p.id} className="text-xs font-bold uppercase tracking-wider">
+                        {p.label}
+                        {p.id === currentPeriodNow.id && " (Current)"}
+                      </SelectItem>
+                    ))}
                   </SelectContent>
                 </Select>
               </div>
               <h2 className={cn(
-                "text-6xl font-black tracking-tighter",
+                "text-4xl md:text-5xl lg:text-6xl font-black tracking-tighter text-center break-all px-2",
                 remainingBudget < 0 ? "text-red-500" : "text-gray-900"
               )}>
                 {remainingBudget < 0 ? '-' : ''}{profile?.currency || '$'}{Math.abs(remainingBudget).toLocaleString()}
-                <span className="text-2xl text-gray-400 font-normal ml-2">.00</span>
+                <span className="text-xl md:text-2xl text-gray-400 font-normal ml-1 md:ml-2">.00</span>
               </h2>
             </div>
-            <div className="space-y-4">
-               <div className="flex justify-between items-end">
-                  <div className="space-y-1">
-                    <p className="text-sm text-gray-500 font-medium">Spent so far: <span className="font-bold text-gray-900">{profile?.currency || '$'}{totalSpent.toLocaleString()}</span></p>
-                    <p className="text-xs text-gray-400 font-medium italic">
-                      Total Budget for this month: <span className="font-bold text-gray-600">{profile?.currency || '$'}{currentMonthBudget.toLocaleString()}</span>
-                    </p>
-                  </div>
-                  <span className="text-sm font-bold bg-blue-50 text-blue-600 px-3 py-1 rounded-full border border-blue-100">
-                    {budgetPercentage.toFixed(0)}% Utilized
-                  </span>
-               </div>
+            <div className="space-y-6 mt-auto">
+              <div className="flex flex-col sm:flex-row items-center justify-center gap-6 md:gap-12 w-full max-w-3xl mx-auto">
+                <span className="text-[10px] md:text-sm font-bold bg-blue-50 text-blue-600 px-4 py-2 rounded-full border border-blue-100 shrink-0">
+                  {budgetPercentage.toFixed(0)}% Utilized
+                </span>
+                <div className="space-y-1 text-center sm:text-left">
+                  <p className="text-xs md:text-sm text-gray-500 font-medium">Spent so far: <span className="font-bold text-gray-900">{profile?.currency || '$'}{totalSpent.toLocaleString()}</span></p>
+                  <p className="text-[10px] md:text-xs text-gray-400 font-medium italic">
+                    Budget: <span className="font-bold text-gray-600">{profile?.currency || '$'}{currentPeriodBudget.toLocaleString()}</span>
+                    <button 
+                      onClick={() => { setPlanningBudget(currentPeriodBudget.toString()); setIsEditingBudget(true); }} 
+                      className="ml-2 hover:text-blue-500 underline underline-offset-2 transition-colors cursor-pointer"
+                    >
+                      Adjust
+                    </button>
+                  </p>
+                </div>
+              </div>
                <div className="w-full h-4 bg-gray-100 rounded-full overflow-hidden border border-gray-200/50">
                 <motion.div 
                   initial={{ width: 0 }}
@@ -344,10 +469,14 @@ export default function App() {
 
           {/* Quick Entry Card */}
           <motion.div 
+            id="tour-quick-entry"
             initial={{ opacity: 0, x: 20 }}
             animate={{ opacity: 1, x: 0 }}
             transition={{ delay: 0.1 }}
-            className="md:col-span-2 lg:col-span-4 bg-[#1A1C1E] rounded-[32px] p-6 text-white flex flex-col justify-between shadow-xl min-h-[400px] lg:min-h-0"
+            className={cn(
+              "md:col-span-2 lg:col-span-4 bg-[#1A1C1E] rounded-[32px] p-6 text-white flex flex-col justify-between shadow-xl min-h-[400px] lg:min-h-0 transition-all duration-300 scroll-mt-24",
+              isOnboardingOpen && onboardingStep === 1 ? "relative z-[100] ring-4 ring-blue-500 ring-offset-4 shadow-2xl scale-[1.01]" : ""
+            )}
           >
             <div>
               <h3 className="text-lg font-bold mb-4 flex items-center gap-2">
@@ -414,10 +543,14 @@ export default function App() {
 
           {/* Daily Feed Card */}
           <motion.div 
+            id="tour-recent-activity"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             transition={{ delay: 0.2 }}
-            className="md:col-span-1 lg:col-span-4 bg-white rounded-[32px] border border-gray-200 p-6 flex flex-col min-h-[450px] shadow-sm"
+            className={cn(
+              "md:col-span-1 lg:col-span-4 bg-white rounded-[32px] border border-gray-200 p-6 flex flex-col min-h-[450px] shadow-sm transition-all duration-300 scroll-mt-24",
+              isOnboardingOpen && onboardingStep === 2 ? "relative z-[100] ring-4 ring-blue-500 ring-offset-4 shadow-2xl scale-[1.01]" : ""
+            )}
           >
             <div className="flex items-center justify-between mb-6">
               <h3 className="text-lg font-bold">Recent Activity</h3>
@@ -427,7 +560,7 @@ export default function App() {
             </div>
             <div className="flex-grow space-y-6 overflow-y-auto pr-2 custom-scrollbar">
               <AnimatePresence>
-                {currentMonthExpenses.slice(0, 7).map((e) => (
+                {currentPeriodExpenses.slice(0, 7).map((e) => (
                   <motion.div 
                     key={e.id}
                     layout
@@ -491,10 +624,14 @@ export default function App() {
 
           {/* Charts / Habits Card */}
           <motion.div 
+            id="tour-spending-habits"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             transition={{ delay: 0.3 }}
-            className="md:col-span-1 lg:col-span-5 bg-white rounded-[32px] border border-gray-200 p-6 flex flex-col min-h-[450px] shadow-sm"
+            className={cn(
+              "md:col-span-1 lg:col-span-5 bg-white rounded-[32px] border border-gray-200 p-6 flex flex-col min-h-[450px] shadow-sm transition-all duration-300 scroll-mt-24",
+              isOnboardingOpen && onboardingStep === 3 ? "relative z-[100] ring-4 ring-blue-500 ring-offset-4 shadow-2xl scale-[1.01]" : ""
+            )}
           >
             <div className="flex items-center justify-between mb-2">
               <h3 className="text-lg font-bold">Spending Habits</h3>
@@ -542,83 +679,62 @@ export default function App() {
             </div>
           </motion.div>
 
-          {/* AI Advisor / Budget Card */}
+          {/* Budget Settings & Performance Card */}
           <motion.div 
+            id="tour-settings-cycle"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             transition={{ delay: 0.4 }}
-            className="md:col-span-2 lg:col-span-3 bg-[#F0F9FF] rounded-[32px] border border-[#BAE6FD] p-6 flex flex-col min-h-[450px] shadow-sm"
+            className={cn(
+              "md:col-span-2 lg:col-span-3 bg-white rounded-[32px] border border-gray-200 p-6 flex flex-col min-h-[450px] shadow-sm transition-all duration-300 scroll-mt-24",
+              isOnboardingOpen && onboardingStep === 4 ? "relative z-[100] ring-4 ring-blue-500 ring-offset-4 shadow-2xl scale-[1.01]" : ""
+            )}
           >
             <div className="flex items-center justify-between mb-6">
-              <h3 className="text-lg font-bold text-[#0369A1]">AI Advisor</h3>
-              <div className="flex items-center gap-2">
-                {aiTips.length > 0 && !isAiLoading && (
-                  <Button 
-                    variant="ghost" 
-                    size="icon" 
-                    className="h-8 w-8 rounded-full text-blue-500 hover:bg-blue-100/50 transition-transform active:rotate-180 duration-500"
-                    onClick={fetchAiTips}
-                    title="Get new advice"
-                  >
-                    <RefreshCw className="h-4 w-4" />
-                  </Button>
-                )}
-                <Sparkles className="w-5 h-5 text-[#0EA5E9]" />
-              </div>
+              <h3 className="text-lg font-bold text-gray-900">Settings & Cycle</h3>
+              <SettingsIcon className="w-5 h-5 text-gray-400" />
             </div>
             
-            <div className="flex-grow space-y-4">
-              {isAiLoading ? (
-                <div className="h-full flex flex-col items-center justify-center space-y-4 py-8">
-                  <div className="w-12 h-12 rounded-2xl bg-white border border-blue-100 flex items-center justify-center animate-pulse">
-                    <BrainCircuit className="w-6 h-6 text-blue-400" />
-                  </div>
-                  <p className="text-xs font-bold text-blue-300 uppercase tracking-widest animate-pulse">Analyzing Habits...</p>
-                </div>
-              ) : aiTips.length > 0 ? (
-                <div className="space-y-3">
-                  {aiTips.map((tip, i) => (
-                     <motion.div 
-                      key={i}
-                      initial={{ opacity: 0, y: 10 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      transition={{ delay: i * 0.1 }}
-                      className="bg-white rounded-2xl p-3 text-xs leading-relaxed text-[#0C4A6E] border border-blue-100 shadow-sm"
-                     >
-                       {tip}
-                     </motion.div>
-                  ))}
-                </div>
-              ) : (
-                <div className="py-4 text-center cursor-pointer group" onClick={fetchAiTips}>
-                   <div className="w-16 h-16 bg-white rounded-[24px] border border-blue-100 mx-auto flex items-center justify-center mb-4 group-hover:scale-105 transition-transform shadow-sm">
-                      <BrainCircuit className="w-8 h-8 text-blue-500" />
-                   </div>
-                   <p className="text-[10px] font-black uppercase text-blue-400 tracking-widest group-hover:text-blue-600">Get Smart Advice</p>
-                </div>
-              )}
-            </div>
-
-            <div className="mt-8 pt-6 border-t border-blue-100/50 space-y-4">
+            <div className="flex-grow space-y-6">
                <div>
-                 <div className="flex justify-between text-[10px] font-black text-blue-900 uppercase tracking-widest mb-2">
-                   <span>{isCurrentMonth ? 'Safety Margin' : 'Monthly Performance'}</span>
-                   <span className={remainingBudget < 0 ? 'text-red-500' : 'text-blue-500'}>
-                    {isCurrentMonth 
-                      ? `${profile?.currency || '$'}${Math.max(0, remainingBudget / Math.max(1, daysRemaining)).toFixed(2)}/day`
-                      : remainingBudget < 0 ? 'Over Budget' : 'Under Budget'}
+                 <div className="flex justify-between text-[9px] md:text-[10px] font-black text-gray-500 uppercase tracking-widest mb-2">
+                   <span>{isCurrentPeriod ? 'Safety Margin' : 'Performance'}</span>
+                   <span className={remainingBudget < 0 ? 'text-red-500 font-bold' : 'text-blue-600 font-bold'}>
+                     {profile?.currency || '$'}{Math.max(0, remainingBudget / Math.max(1, daysRemaining)).toFixed(2)}/day
                    </span>
                  </div>
-                 <div className="w-full h-1.5 bg-white rounded-full overflow-hidden border border-blue-50">
-                    <div className="w-[75%] h-full bg-blue-400"></div>
+                 <div className="w-full h-1.5 bg-gray-100 rounded-full overflow-hidden border border-gray-100">
+                    <div 
+                      className="h-full bg-blue-500 transition-all duration-1000" 
+                      style={{ width: `${100 - budgetPercentage}%` }}
+                    ></div>
                  </div>
                </div>
-               
-                <div className="bg-white/50 rounded-2xl p-4 border border-blue-100 space-y-4">
+
+                <div className="bg-gray-50 rounded-2xl p-3 md:p-4 border border-gray-100 space-y-4 text-left">
                   <div>
-                    <Label className="text-[10px] font-black uppercase text-blue-400 tracking-widest block mb-2">Currency</Label>
+                    <div className="flex justify-between items-center mb-2">
+                       <Label className="text-[9px] md:text-[10px] font-black uppercase text-gray-400 tracking-widest block mb-0">Budget Cycle</Label>
+                       <Button 
+                        variant="ghost" 
+                        size="sm" 
+                        className="h-6 text-[9px] md:text-[10px] font-black text-blue-600 hover:bg-gray-200 px-2 rounded-lg"
+                        onClick={() => setIsSettingPaySchedule(true)}
+                       >
+                         CONFIGURE
+                       </Button>
+                    </div>
+                    <div className="text-[11px] md:text-xs font-bold text-gray-900 flex items-center gap-2">
+                      <CalendarIcon className="w-3 h-3 text-gray-400" />
+                      {profile?.paySchedule || 'Monthly'}
+                      {profile?.payDays && profile.payDays.length > 0 && ` (${profile.payDays.join(', ')})`}
+                    </div>
+                  </div>
+
+                  <div className="pt-2 border-t border-gray-100">
+                    <Label className="text-[9px] md:text-[10px] font-black uppercase text-gray-400 tracking-widest block mb-2">Currency</Label>
                     <Select value={profile?.currency || '$'} onValueChange={handleUpdateCurrency}>
-                      <SelectTrigger className="h-8 bg-white border-blue-50 text-xs">
+                      <SelectTrigger className="h-8 bg-white border-gray-200 text-[11px] md:text-xs">
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
@@ -629,32 +745,30 @@ export default function App() {
                     </Select>
                   </div>
 
-                  <div className="pt-2 border-t border-blue-100/50">
-                    <Label className="text-[10px] font-black uppercase text-blue-400 tracking-widest block mb-2">Monthly Budget Planning</Label>
+                  <div className="pt-2 border-t border-gray-100">
+                    <Label className="text-[9px] md:text-[10px] font-black uppercase text-gray-400 tracking-widest block mb-1">Budget Planning</Label>
                     <div className="space-y-2">
-                      <Select value={planningMonth} onValueChange={setPlanningMonth}>
-                        <SelectTrigger className="h-8 bg-white border-blue-50 text-xs">
+                      <Select 
+                        value={planningPeriodId || currentPeriod.id} 
+                        onValueChange={setPlanningPeriodId}
+                      >
+                        <SelectTrigger className="h-8 bg-white border-gray-200 text-[11px] md:text-xs">
                           <SelectValue />
                         </SelectTrigger>
-                        <SelectContent>
-                          {Array.from({ length: 6 }, (_, i) => {
-                            const d = new Date();
-                            d.setMonth(d.getMonth() + i);
-                            const key = format(d, 'yyyy-MM');
-                            return (
-                              <SelectItem key={key} value={key}>{format(d, 'MMMM yyyy')}</SelectItem>
-                            );
-                          })}
+                        <SelectContent className="rounded-xl border-gray-100">
+                          {getRecentPeriods(profile, 0, 6).map((p) => (
+                            <SelectItem key={p.id} value={p.id}>{p.label}</SelectItem>
+                          ))}
                         </SelectContent>
                       </Select>
                       <div className="flex gap-2">
                         <Input 
-                          placeholder={profile?.budgets?.[planningMonth] ? `Current: ${profile.budgets[planningMonth]}` : "Set Budget"} 
-                          className="h-8 bg-white text-xs border-blue-50 focus-visible:ring-blue-200"
+                          placeholder={profile?.budgets?.[planningPeriodId || currentPeriod.id] ? `Current: ${profile.budgets[planningPeriodId || currentPeriod.id]}` : "Set Budget"} 
+                          className="h-8 bg-white text-[11px] md:text-xs border-gray-200 focus-visible:ring-blue-100"
                           value={planningBudget}
                           onChange={(e) => setPlanningBudget(e.target.value)}
                         />
-                        <Button size="sm" className="h-8 bg-emerald-500 hover:bg-emerald-600 text-[10px] font-bold" onClick={handleUpdateMonthlyBudget}>SAVE</Button>
+                        <Button size="sm" className="h-8 bg-emerald-500 hover:bg-emerald-600 text-[9px] md:text-[10px] font-bold text-white" onClick={handleUpdateMonthlyPlanning}>SAVE</Button>
                       </div>
                     </div>
                   </div>
@@ -663,6 +777,139 @@ export default function App() {
           </motion.div>
 
         </div>
+
+        {/* Floating Product Tour Controller Panel */}
+        <AnimatePresence>
+          {isOnboardingOpen && (
+            isTourMinimized ? (
+              // Minimized Pill view
+              <motion.div
+                layout
+                initial={{ opacity: 0, scale: 0.9, y: 10 }}
+                animate={{ opacity: 1, scale: 1, y: 0 }}
+                exit={{ opacity: 0, scale: 0.9, y: 10 }}
+                onClick={() => setIsTourMinimized(false)}
+                className="fixed bottom-6 right-6 left-6 md:left-auto md:max-w-[320px] bg-[#1A1C1E]/95 backdrop-blur-xl border border-white/10 rounded-full py-2.5 px-4 shadow-2xl z-[100] flex items-center justify-between gap-3 cursor-pointer select-none"
+              >
+                <div className="flex items-center gap-2">
+                  <span className="flex h-2 w-2 relative">
+                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#3B82F6] opacity-75"></span>
+                    <span className="relative inline-flex rounded-full h-2 w-2 bg-[#3B82F6]"></span>
+                  </span>
+                  <span className="text-[10px] font-bold text-white tracking-wide font-mono">
+                    GUIDE STEP {onboardingStep + 1}/5
+                  </span>
+                </div>
+                <span className="text-[10px] font-medium text-gray-300">
+                  Tap to expand ↗
+                </span>
+              </motion.div>
+            ) : (
+              // Fully Expanded Glassmorphism panel (consistently fixed bottom-right, out of the way)
+              <motion.div
+                layout
+                transition={{ type: "spring", stiffness: 220, damping: 28 }}
+                initial={{ opacity: 0, scale: 0.95, y: 20 }}
+                animate={{ opacity: 1, scale: 1, y: 0 }}
+                exit={{ opacity: 0, scale: 0.95, y: 20 }}
+                className="fixed bottom-6 left-6 right-6 md:left-auto md:right-6 md:max-w-[360px] bg-white/95 backdrop-blur-xl rounded-[32px] shadow-2xl border border-gray-100 p-5 z-[100] flex flex-col select-none overflow-hidden"
+              >
+                {/* Header progress info */}
+                <div className="flex justify-between items-center mb-3 pb-3 border-b border-gray-100">
+                  <div className="flex items-center gap-2">
+                    <span className="flex h-2 w-2 relative">
+                      <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#3B82F6] opacity-75"></span>
+                      <span className="relative inline-flex rounded-full h-2 w-2 bg-[#3B82F6]"></span>
+                    </span>
+                    <span className="text-[10px] font-black uppercase text-blue-600 tracking-widest bg-blue-50/50 px-2 rounded-full border border-blue-100/30">
+                      Step {onboardingStep + 1} of 5
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2.5">
+                    <button 
+                      onClick={() => setIsTourMinimized(true)}
+                      className="text-[10px] font-black uppercase text-gray-400 hover:text-gray-900 transition-colors tracking-wider cursor-pointer font-sans"
+                    >
+                      Minimize
+                    </button>
+                    <span className="text-gray-200">|</span>
+                    <button 
+                      onClick={handleSkipOnboarding}
+                      className="text-[10px] font-black uppercase text-gray-400 hover:text-red-500 transition-colors tracking-wider cursor-pointer font-sans"
+                    >
+                      End Guide
+                    </button>
+                  </div>
+                </div>
+
+                {/* Step Title / Text description */}
+                <AnimatePresence mode="wait">
+                  <motion.div
+                    key={onboardingStep}
+                    initial={{ opacity: 0, x: 12 }}
+                    animate={{ opacity: 1, x: 0 }}
+                    exit={{ opacity: 0, x: -12 }}
+                    transition={{ duration: 0.15 }}
+                    className="space-y-3"
+                  >
+                    <div className="space-y-1 text-left">
+                      <h4 className="text-sm font-black text-gray-900 tracking-tight">
+                        {onboardingStep === 0 && "Remaining Budget Dashboard 📊"}
+                        {onboardingStep === 1 && "Superfast Quick Entry ⚡"}
+                        {onboardingStep === 2 && "Recent Activity Feed 📋"}
+                        {onboardingStep === 3 && "Visual Spending Habits 📈"}
+                        {onboardingStep === 4 && "Configure Payday Cycles ⚙️"}
+                      </h4>
+                      <p className="text-[11px] text-gray-500 leading-relaxed font-semibold">
+                        {onboardingStep === 0 && "This main card shows your live remaining balance, spent status, and payday budget limit at a glance. You can also explore prior tracking periods using the history selector dropdown."}
+                        {onboardingStep === 1 && "Track expenses in seconds. Just type in your spent amount, choose a category icon, adjust the date/note if needed, and hit Save to immediately update your balance."}
+                        {onboardingStep === 2 && "Keep a clean record here. Tap any item to edit its details, adjust the category, or double-tap/click to delete wrong entries with instant balance corrections."}
+                        {onboardingStep === 3 && "Visualize your behavior pattern. See your 14-day spending distribution, daily tracking averages, and dynamic category breakdown to optimize your wallet."}
+                        {onboardingStep === 4 && "Tailor the app to your income calendar. Select Monthly, Semi-monthly, Bi-weekly, or Weekly pay schedules, and input your custom target limits easily."}
+                      </p>
+                    </div>
+                  </motion.div>
+                </AnimatePresence>
+
+                {/* Step Sequence Dots Indicators */}
+                <div className="flex gap-1.5 w-full mt-4 mb-1 justify-center">
+                  {[0, 1, 2, 3, 4].map((idx) => (
+                    <button 
+                      key={idx} 
+                      onClick={() => setOnboardingStep(idx)}
+                      className={cn(
+                        "h-1 rounded-full transition-all duration-300 cursor-pointer",
+                        idx === onboardingStep ? "bg-blue-600 w-5" : "bg-gray-200 w-1 hover:bg-gray-300"
+                      )}
+                    />
+                  ))}
+                </div>
+
+                {/* Action Buttons */}
+                <div className="flex items-center gap-2 mt-3">
+                  {onboardingStep > 0 && (
+                    <Button
+                      variant="outline"
+                      onClick={handlePrevOnboarding}
+                      className="flex-1 h-9 rounded-lg hover:bg-gray-50 text-gray-700 hover:text-gray-900 font-bold border-gray-200 text-[11px] transition-all cursor-pointer"
+                    >
+                      Previous
+                    </Button>
+                  )}
+                  <Button
+                    onClick={handleNextOnboarding}
+                    className={cn(
+                      "flex-1 h-9 rounded-lg font-bold text-[11px] text-white transition-all cursor-pointer shadow-md",
+                      onboardingStep === 4 ? "bg-emerald-500 hover:bg-emerald-600 shadow-emerald-500/10" : "bg-blue-500 hover:bg-blue-600 shadow-blue-500/10"
+                    )}
+                  >
+                    {onboardingStep === 4 ? "Complete Tour 🚀" : "Next Step"}
+                  </Button>
+                </div>
+              </motion.div>
+            )
+          )}
+        </AnimatePresence>
       </main>
 
 
@@ -744,7 +991,7 @@ export default function App() {
             <DialogTitle className="text-2xl font-black tracking-tight flex items-center justify-between">
               <div>
                 <span>Transaction History</span>
-                <p className="text-sm font-medium text-gray-400 mt-1">{format(viewingDate, 'MMMM yyyy')}</p>
+                <p className="text-sm font-medium text-gray-400 mt-1">{currentPeriod.label}</p>
               </div>
               <div className="text-right">
                 <p className="text-[10px] font-black uppercase text-gray-400 tracking-widest">Total Spent</p>
@@ -765,7 +1012,7 @@ export default function App() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {currentMonthExpenses.map((e) => (
+                {currentPeriodExpenses.map((e) => (
                   <TableRow key={e.id} className="hover:bg-gray-50/50 border-gray-50 transition-colors group">
                     <TableCell className="text-xs font-medium text-gray-500">
                       {format(e.date.toDate ? e.date.toDate() : new Date(e.date), 'MMM dd')}
@@ -799,10 +1046,10 @@ export default function App() {
                     </TableCell>
                   </TableRow>
                 ))}
-                {currentMonthExpenses.length === 0 && (
+                {currentPeriodExpenses.length === 0 && (
                   <TableRow>
                     <TableCell colSpan={5} className="text-center py-12 text-gray-400 text-xs font-bold uppercase tracking-widest">
-                      No transactions in this period
+                      No transactions in this cycle
                     </TableCell>
                   </TableRow>
                 )}
@@ -811,6 +1058,134 @@ export default function App() {
           </div>
         </DialogContent>
       </Dialog>
+
+      {/* Adjust Budget Dialog */}
+      <Dialog open={isEditingBudget} onOpenChange={setIsEditingBudget}>
+        <DialogContent className="sm:max-w-[425px] bg-white rounded-[32px] border-none shadow-2xl">
+          <DialogHeader>
+            <DialogTitle className="text-2xl font-black tracking-tight flex items-center gap-2">
+              <Wallet className="w-6 h-6 text-blue-500" />
+              Adjust Budget
+            </DialogTitle>
+          </DialogHeader>
+          <div className="space-y-6 py-4">
+            <div className="bg-blue-50/50 p-4 rounded-2xl border border-blue-100">
+              <p className="text-[10px] font-black uppercase text-blue-400 tracking-widest mb-1">Active Cycle</p>
+              <p className="text-sm font-bold text-blue-900">{currentPeriod.label}</p>
+            </div>
+            <div className="space-y-2">
+              <Label className="text-[10px] font-black uppercase text-gray-400 tracking-widest">Target Budget</Label>
+              <div className="relative">
+                <span className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400 font-bold">{profile?.currency || '$'}</span>
+                <Input 
+                  type="number"
+                  value={planningBudget}
+                  onChange={(e) => setPlanningBudget(e.target.value)}
+                  className="h-14 pl-8 bg-gray-50 border-none rounded-2xl focus-visible:ring-0 text-xl font-black"
+                  placeholder="0.00"
+                />
+              </div>
+              <p className="text-[10px] text-gray-400 italic">This will only affect the budget for the selected cycle.</p>
+            </div>
+          </div>
+          <DialogFooter>
+            <Button 
+              onClick={handleUpdateBudget}
+              className="w-full bg-[#3B82F6] hover:bg-blue-600 h-14 rounded-2xl font-bold shadow-lg shadow-blue-500/20 transition-all active:scale-95 text-white"
+            >
+              Update Budget
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Budget Cycle Dialog */}
+      <Dialog open={isSettingPaySchedule} onOpenChange={setIsSettingPaySchedule}>
+        <DialogContent className="sm:max-w-[425px] bg-white rounded-[32px] border-none shadow-2xl">
+          <DialogHeader>
+            <DialogTitle className="text-2xl font-black tracking-tight flex items-center gap-2">
+              <CalendarIcon className="w-6 h-6 text-blue-500" />
+              Budget Cycle
+            </DialogTitle>
+          </DialogHeader>
+          <div className="space-y-6 py-4">
+            <div className="space-y-2">
+              <Label className="text-[10px] font-black uppercase text-gray-400 tracking-widest">Frequency</Label>
+              <Select 
+                value={payScheduleForm.paySchedule} 
+                onValueChange={(v: PaySchedule) => setPayScheduleForm({...payScheduleForm, paySchedule: v})}
+              >
+                <SelectTrigger className="w-full h-12 bg-gray-50 border-none rounded-2xl focus:ring-0 font-bold">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent className="rounded-2xl border-gray-100 shadow-xl">
+                  <SelectItem value="Monthly">Monthly</SelectItem>
+                  <SelectItem value="Semi-monthly">Semi-monthly (Twice a month)</SelectItem>
+                  <SelectItem value="Bi-weekly">Bi-weekly (Every 2 weeks)</SelectItem>
+                  <SelectItem value="Weekly">Weekly</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+
+            {(payScheduleForm.paySchedule === 'Monthly' || payScheduleForm.paySchedule === 'Semi-monthly') && (
+              <div className="space-y-2">
+                <Label className="text-[10px] font-black uppercase text-gray-400 tracking-widest">
+                  Pay Days (Comma separated)
+                </Label>
+                <Input 
+                  value={payScheduleForm.payDays}
+                  onChange={(e) => setPayScheduleForm({...payScheduleForm, payDays: e.target.value})}
+                  placeholder={payScheduleForm.paySchedule === 'Monthly' ? 'e.g. 1' : 'e.g. 15, 30'}
+                  className="h-12 bg-gray-50 border-none rounded-2xl focus-visible:ring-0 font-bold"
+                />
+                <p className="text-[10px] text-gray-400 italic">Enter the days of the month you get paid.</p>
+              </div>
+            )}
+
+            {(payScheduleForm.paySchedule === 'Bi-weekly' || payScheduleForm.paySchedule === 'Weekly') && (
+              <div className="space-y-2">
+                <Label className="text-[10px] font-black uppercase text-gray-400 tracking-widest">Reference Start Date</Label>
+                <Popover>
+                  <PopoverTrigger render={<Button variant="outline" className="w-full h-12 justify-start text-left font-bold rounded-2xl bg-gray-50 border-none" />}>
+                    <CalendarIcon className="mr-2 h-4 w-4" />
+                    {format(payScheduleForm.biWeeklyStart, "PPP")}
+                  </PopoverTrigger>
+                  <PopoverContent className="w-auto p-0 rounded-2xl border-none shadow-2xl">
+                    <Calendar
+                      mode="single"
+                      selected={payScheduleForm.biWeeklyStart}
+                      onSelect={(d) => d && setPayScheduleForm({...payScheduleForm, biWeeklyStart: d})}
+                      initialFocus
+                    />
+                  </PopoverContent>
+                </Popover>
+                <p className="text-[10px] text-gray-400 italic">This date will be used as the anchor for your pay cycles.</p>
+              </div>
+            )}
+          </div>
+          <DialogFooter>
+            <Button 
+              onClick={handleUpdatePaySchedule}
+              className="w-full bg-[#3B82F6] hover:bg-blue-600 h-14 rounded-2xl font-bold shadow-lg shadow-blue-500/20 transition-all active:scale-95 text-white"
+            >
+              Update Schedule
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Product Tour Spotlight Backdrop (Highly transparent, allowing original elements to shine through) */}
+      <AnimatePresence>
+        {isOnboardingOpen && !isTourMinimized && (
+          <motion.div 
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 bg-slate-950/20 backdrop-blur-[1.5px] z-[90] pointer-events-auto cursor-pointer"
+            onClick={() => setIsTourMinimized(true)}
+          />
+        )}
+      </AnimatePresence>
     </div>
   );
 }

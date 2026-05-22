@@ -1,3 +1,5 @@
+export type PaySchedule = 'Monthly' | 'Semi-monthly' | 'Bi-weekly' | 'Weekly';
+
 export interface UserProfile {
   uid: string;
   email: string;
@@ -6,6 +8,9 @@ export interface UserProfile {
   monthlyBudget: number;
   budgets?: Record<string, number>;
   currency: string;
+  paySchedule?: PaySchedule;
+  payDays?: number[];
+  biWeeklyStart?: any;
   createdAt: any;
   updatedAt: any;
 }

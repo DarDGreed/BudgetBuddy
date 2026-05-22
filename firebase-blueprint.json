@@ -10,7 +10,11 @@
         "displayName": { "type": "string" },
         "photoURL": { "type": "string" },
         "monthlyBudget": { "type": "number", "description": "The target monthly budget" },
+        "budgets": { "type": "object", "description": "Monthly budgets override" },
         "currency": { "type": "string", "description": "Preferred currency symbol" },
+        "paySchedule": { "type": "string", "enum": ["Monthly", "Semi-monthly", "Bi-weekly", "Weekly"] },
+        "payDays": { "type": "array", "items": { "type": "number" } },
+        "biWeeklyStart": { "type": "string", "format": "date-time" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
