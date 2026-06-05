@@ -148,33 +148,182 @@ export default function App() {
     }
   }, [profile]);
 
+  const handleStartGuestMode = () => {
+    const guestUser = {
+      uid: 'guest-user-id',
+      email: 'guest@budgetbuddy.demo',
+      displayName: 'Guest Demo',
+      photoURL: 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&w=100&h=100&q=80',
+    } as User;
+
+    const savedProfile = localStorage.getItem('budgetbuddy_guest_profile');
+    const defaultProfile: UserProfile = {
+      uid: 'guest-user-id',
+      email: 'guest@budgetbuddy.demo',
+      displayName: 'Guest Demo',
+      photoURL: 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&w=100&h=100&q=80',
+      monthlyBudget: 1500,
+      currency: '$',
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      paySchedule: 'Monthly',
+      payDays: [1],
+      budgets: {}
+    };
+
+    const p: UserProfile = savedProfile ? JSON.parse(savedProfile) : defaultProfile;
+    if (!p.budgets) p.budgets = {};
+    
+    // Seed default demo expenses if none exist
+    const savedExpenses = localStorage.getItem('budgetbuddy_guest_expenses');
+    let initialExpenses: Expense[] = [];
+    if (savedExpenses) {
+      initialExpenses = JSON.parse(savedExpenses);
+    } else {
+      const now = new Date();
+      initialExpenses = [
+        {
+          id: 'demo-1',
+          userId: 'guest-user-id',
+          amount: 6.50,
+          category: 'Food',
+          description: 'Starbucks Coffee',
+          date: now,
+          createdAt: now,
+        },
+        {
+          id: 'demo-2',
+          userId: 'guest-user-id',
+          amount: 18.20,
+          category: 'Transport',
+          description: 'Uber Ride',
+          date: addDays(now, -1),
+          createdAt: now,
+        },
+        {
+          id: 'demo-3',
+          userId: 'guest-user-id',
+          amount: 15.49,
+          category: 'Entertainment',
+          description: 'Netflix Premium',
+          date: addDays(now, -3),
+          createdAt: now,
+        },
+        {
+          id: 'demo-4',
+          userId: 'guest-user-id',
+          amount: 54.30,
+          category: 'Food',
+          description: 'Team Dinner',
+          date: addDays(now, -4),
+          createdAt: now,
+        },
+        {
+          id: 'demo-5',
+          userId: 'guest-user-id',
+          amount: 45.00,
+          category: 'Shopping',
+          description: 'New T-Shirt',
+          date: addDays(now, -7),
+          createdAt: now,
+        }
+      ] as any[];
+      localStorage.setItem('budgetbuddy_guest_expenses', JSON.stringify(initialExpenses));
+    }
+
+    const currentPeriodNow = getCurrentPeriod(p);
+    if (!p.budgets[currentPeriodNow.id]) {
+      p.budgets[currentPeriodNow.id] = 1500;
+    }
+    localStorage.setItem('budgetbuddy_guest_profile', JSON.stringify(p));
+    localStorage.setItem('budgetbuddy_is_guest', 'true');
+
+    setUser(guestUser);
+    setProfile(p);
+    setExpenses(initialExpenses);
+    setLoading(false);
+  };
+
+  const handleLogout = async () => {
+    localStorage.removeItem('budgetbuddy_is_guest');
+    if (user?.uid === 'guest-user-id') {
+      setUser(null);
+      setProfile(null);
+      setExpenses([]);
+      return;
+    }
+    await firebaseLogout();
+  };
+
   useEffect(() => {
+    let unsubExpenses: (() => void) | null = null;
+
     const unsubscribe = onAuthStateChanged(auth, async (u) => {
-      setUser(u);
+      // Immediately clean up any previous sub to prevent permission errors on auth state transition
+      if (unsubExpenses) {
+        unsubExpenses();
+        unsubExpenses = null;
+      }
+
       if (u) {
+        localStorage.removeItem('budgetbuddy_is_guest');
+        setUser(u);
         let p = await userService.getProfile(u.uid);
         if (!p) {
           p = await userService.createProfile(u);
         }
         setProfile(p);
 
-        const unsubExpenses = expenseService.subscribeToExpenses(u.uid, (data) => {
-          setExpenses(data);
-          setLoading(false);
-        });
-        return () => unsubExpenses();
+        // Guard against race conditions and check if still signed in
+        if (auth.currentUser && auth.currentUser.uid === u.uid) {
+          unsubExpenses = expenseService.subscribeToExpenses(u.uid, (data) => {
+            setExpenses(data);
+            setLoading(false);
+          });
+        }
       } else {
-        setProfile(null);
-        setExpenses([]);
-        setLoading(false);
+        // Restore Guest Demo mode if previously active on refresh
+        const isGuest = localStorage.getItem('budgetbuddy_is_guest') === 'true';
+        if (isGuest) {
+          handleStartGuestMode();
+        } else {
+          setUser(null);
+          setProfile(null);
+          setExpenses([]);
+          setLoading(false);
+        }
       }
     });
 
-    return () => unsubscribe();
+    return () => {
+      unsubscribe();
+      if (unsubExpenses) {
+        unsubExpenses();
+      }
+    };
   }, []);
 
   const handleAddExpense = async () => {
     if (!user || !newExpense.amount) return;
+
+    if (user.uid === 'guest-user-id') {
+      const newId = `guest_expense_${Date.now()}`;
+      const item: Expense = {
+        id: newId,
+        userId: user.uid,
+        amount: parseFloat(newExpense.amount),
+        category: newExpense.category,
+        description: newExpense.description || '',
+        date: newExpense.date,
+        createdAt: new Date()
+      } as any;
+      const updated = [item, ...expenses];
+      setExpenses(updated);
+      localStorage.setItem('budgetbuddy_guest_expenses', JSON.stringify(updated));
+      setNewExpense({ amount: '', category: 'Others', description: '', date: new Date() });
+      setIsAddingExpense(false);
+      return;
+    }
 
     await expenseService.addExpense({
       userId: user.uid,
@@ -199,8 +348,33 @@ export default function App() {
     setIsEditingExpense(true);
   };
 
+  const handleDeleteExpense = async (expenseId: string) => {
+    if (user?.uid === 'guest-user-id') {
+      const updated = expenses.filter(e => e.id !== expenseId);
+      setExpenses(updated);
+      localStorage.setItem('budgetbuddy_guest_expenses', JSON.stringify(updated));
+      return;
+    }
+    await expenseService.deleteExpense(expenseId);
+  };
+
   const handleUpdateExpense = async () => {
     if (!editingExpense || !editForm.amount) return;
+
+    if (user?.uid === 'guest-user-id') {
+      const updated = expenses.map(e => e.id === editingExpense.id ? {
+        ...e,
+        amount: parseFloat(editForm.amount),
+        category: editForm.category,
+        description: editForm.description,
+        date: editForm.date
+      } : e);
+      setExpenses(updated);
+      localStorage.setItem('budgetbuddy_guest_expenses', JSON.stringify(updated));
+      setIsEditingExpense(false);
+      setEditingExpense(null);
+      return;
+    }
 
     await expenseService.updateExpense(editingExpense.id, {
       amount: parseFloat(editForm.amount),
@@ -215,6 +389,14 @@ export default function App() {
 
   const handleUpdateCurrency = async (newCurrency: string) => {
     if (!user) return;
+    
+    if (user.uid === 'guest-user-id') {
+      const updatedProfile = profile ? { ...profile, currency: newCurrency } : null;
+      setProfile(updatedProfile);
+      if (updatedProfile) localStorage.setItem('budgetbuddy_guest_profile', JSON.stringify(updatedProfile));
+      return;
+    }
+
     await userService.updateCurrency(user.uid, newCurrency);
     setProfile(prev => prev ? { ...prev, currency: newCurrency } : null);
   };
@@ -224,6 +406,21 @@ export default function App() {
     const budget = parseFloat(planningBudget);
     if (isNaN(budget)) return;
     const selectedPeriodId = planningPeriodId || currentPeriod.id;
+    
+    if (user.uid === 'guest-user-id') {
+      const updatedProfile = profile ? {
+        ...profile,
+        budgets: {
+          ...(profile.budgets || {}),
+          [selectedPeriodId]: budget
+        }
+      } : null;
+      setProfile(updatedProfile);
+      if (updatedProfile) localStorage.setItem('budgetbuddy_guest_profile', JSON.stringify(updatedProfile));
+      setPlanningBudget('');
+      return;
+    }
+
     await userService.updateBudget(user.uid, selectedPeriodId, budget);
     setProfile(prev => {
       if (!prev) return null;
@@ -242,6 +439,22 @@ export default function App() {
     if (!user || !planningBudget) return;
     const budget = parseFloat(planningBudget);
     if (isNaN(budget)) return;
+
+    if (user.uid === 'guest-user-id') {
+      const updatedProfile = profile ? {
+        ...profile,
+        budgets: {
+          ...(profile.budgets || {}),
+          [currentPeriod.id]: budget
+        }
+      } : null;
+      setProfile(updatedProfile);
+      if (updatedProfile) localStorage.setItem('budgetbuddy_guest_profile', JSON.stringify(updatedProfile));
+      setPlanningBudget('');
+      setIsEditingBudget(false);
+      return;
+    }
+
     await userService.updateBudget(user.uid, currentPeriod.id, budget);
     setProfile(prev => {
       if (!prev) return null;
@@ -260,6 +473,20 @@ export default function App() {
   const handleUpdatePaySchedule = async () => {
     if (!user) return;
     const days = payScheduleForm.payDays.split(',').map(d => parseInt(d.trim())).filter(d => !isNaN(d));
+
+    if (user.uid === 'guest-user-id') {
+      const updatedProfile = profile ? {
+        ...profile,
+        paySchedule: payScheduleForm.paySchedule,
+        payDays: days,
+        biWeeklyStart: payScheduleForm.biWeeklyStart
+      } : null;
+      setProfile(updatedProfile);
+      if (updatedProfile) localStorage.setItem('budgetbuddy_guest_profile', JSON.stringify(updatedProfile));
+      setIsSettingPaySchedule(false);
+      return;
+    }
+
     await userService.updatePaySchedule(user.uid, {
       paySchedule: payScheduleForm.paySchedule,
       payDays: days,
@@ -331,7 +558,7 @@ export default function App() {
           animate={{ opacity: 1, y: 0 }}
           className="max-w-md w-full"
         >
-          <Card className="border-none shadow-xl bg-white/80 backdrop-blur-md">
+          <Card className="border-none shadow-xl bg-white/80 backdrop-blur-md rounded-3xl">
             <CardHeader className="text-center space-y-4">
                <div className="mx-auto w-16 h-16 bg-blue-600 rounded-2xl flex items-center justify-center shadow-lg transform -rotate-6">
                 <Wallet className="w-8 h-8 text-white" />
@@ -343,12 +570,19 @@ export default function App() {
                 </CardDescription>
               </div>
             </CardHeader>
-            <CardContent>
+            <CardContent className="space-y-3">
               <Button 
                 onClick={signInWithGoogle}
-                className="w-full h-12 text-lg font-medium bg-blue-600 hover:bg-blue-700 transition-all duration-300 shadow-md"
+                className="w-full h-12 text-base font-bold bg-[#3B82F6] hover:bg-blue-700 transition-all duration-300 shadow-md rounded-2xl cursor-pointer"
               >
                 Sign in with Google
+              </Button>
+              <Button 
+                variant="outline"
+                onClick={handleStartGuestMode}
+                className="w-full h-12 text-sm font-bold text-gray-650 hover:text-gray-900 border-gray-200 hover:bg-gray-50/50 bg-white rounded-2xl transition-all duration-300 shadow-sm cursor-pointer"
+              >
+                Try Demo as Guest 🚀
               </Button>
             </CardContent>
             <div className="p-6 pt-0 text-center text-xs text-gray-500 uppercase tracking-widest font-semibold opacity-60">
@@ -362,6 +596,22 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-[#F4F4F7] text-[#1A1C1E] font-sans">
+      {/* Demo Mode Notice Banner */}
+      {user?.uid === 'guest-user-id' && (
+        <div className="bg-gradient-to-r from-blue-600 to-indigo-600 text-white text-center py-2.5 px-4 text-xs font-bold flex flex-col sm:flex-row items-center justify-center gap-2 sm:gap-3 shadow-md border-b border-white/10 sticky top-0 z-[110]">
+          <span className="flex items-center gap-1.5 font-medium">
+            <span className="inline-flex h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
+            💡 You are currently using a local Demo session (changes save to this device).
+          </span>
+          <button 
+            onClick={signInWithGoogle} 
+            className="bg-white text-blue-600 font-bold px-3 py-1 rounded-full hover:bg-blue-50 transition-colors uppercase text-[9px] tracking-wider cursor-pointer shadow-sm hover:scale-[1.03] active:scale-95 transition-all text-center shrink-0"
+          >
+            Create Permanent Account
+          </button>
+        </div>
+      )}
+
       {/* Header Section */}
       <header className="max-w-7xl mx-auto px-4 sm:px-6 py-3.5 sm:py-6 flex justify-between items-center gap-3">
         <div className="flex items-center gap-2 sm:gap-3">
@@ -387,7 +637,7 @@ export default function App() {
           <div className="flex items-center bg-white border border-gray-200 rounded-full h-8 px-2 gap-1.5 sm:gap-2 shadow-sm flex-shrink-0">
             <img src={user.photoURL || ''} alt="" className="w-5 h-5 sm:w-6 sm:h-6 rounded-full" />
             <div className="w-px h-3.5 bg-gray-200"></div>
-            <button onClick={() => firebaseLogout()} className="p-1 hover:text-red-500 transition-colors cursor-pointer">
+            <button onClick={() => handleLogout()} className="p-1 hover:text-red-500 transition-colors cursor-pointer" title="Sign out / Close Demo">
               <LogOut className="w-3.5 h-3.5" />
             </button>
           </div>
@@ -593,7 +843,7 @@ export default function App() {
                           <Edit2 className="w-3.5 h-3.5" />
                         </button>
                         <button 
-                          onClick={() => expenseService.deleteExpense(e.id)} 
+                          onClick={() => handleDeleteExpense(e.id)} 
                           className="p-1.5 text-gray-400 hover:text-red-500 transition-colors rounded-lg hover:bg-red-50/50"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
@@ -1039,7 +1289,7 @@ export default function App() {
                         <Button variant="ghost" size="icon" className="h-8 w-8 text-gray-400 hover:text-blue-500 hover:bg-blue-50" onClick={() => { handleStartEdit(e); setIsViewingHistory(false); }}>
                           <Edit2 className="h-3.5 w-3.5" />
                         </Button>
-                        <Button variant="ghost" size="icon" className="h-8 w-8 text-gray-400 hover:text-red-500 hover:bg-red-50" onClick={() => expenseService.deleteExpense(e.id)}>
+                        <Button variant="ghost" size="icon" className="h-8 w-8 text-gray-400 hover:text-red-500 hover:bg-red-50" onClick={() => handleDeleteExpense(e.id)}>
                           <Trash2 className="h-3.5 w-3.5" />
                         </Button>
                       </div>
