@@ -5,8 +5,9 @@ import {
   startOfMonth, 
   endOfMonth, 
   addDays, 
-  differenceInDays,
+  differenceInCalendarDays,
   startOfDay,
+  endOfDay,
   subDays,
   isBefore,
   isAfter,
@@ -46,31 +47,32 @@ export function getCurrentPeriod(profile: UserProfile | null, referenceDate: Dat
 
     if (currentDay < d1) {
       const start = setDate(subMonths(date, 1), d2);
-      const end = subDays(setDate(date, d1), 1);
+      const end = endOfDay(subDays(setDate(date, d1), 1));
       const id = `${format(start, 'yyyy-MM')}-P2`;
       return { start, end, label: `${format(start, 'MMM dd')} - ${format(end, 'MMM dd, yyyy')}`, id };
     } else if (currentDay < d2) {
       const start = setDate(date, d1);
-      const end = subDays(setDate(date, d2), 1);
+      const end = endOfDay(subDays(setDate(date, d2), 1));
       const id = `${format(start, 'yyyy-MM')}-P1`;
       return { start, end, label: `${format(start, 'MMM dd')} - ${format(end, 'MMM dd, yyyy')}`, id };
     } else {
       const start = setDate(date, d2);
-      const end = subDays(setDate(addMonths(date, 1), d1), 1);
+      const end = endOfDay(subDays(setDate(addMonths(date, 1), d1), 1));
       const id = `${format(start, 'yyyy-MM')}-P2`;
        return { start, end, label: `${format(start, 'MMM dd')} - ${format(end, 'MMM dd, yyyy')}`, id };
     }
   }
 
   if (schedule === 'Bi-weekly' || schedule === 'Weekly') {
-    const anchor = profile?.biWeeklyStart ? (profile.biWeeklyStart.toDate ? profile.biWeeklyStart.toDate() : new Date(profile.biWeeklyStart)) : startOfMonth(date);
+    // Saved start dates can carry a time of day, so only their calendar date is used.
+    const anchor = startOfDay(profile?.biWeeklyStart ? (profile.biWeeklyStart.toDate ? profile.biWeeklyStart.toDate() : new Date(profile.biWeeklyStart)) : startOfMonth(date));
     const cycleDays = schedule === 'Bi-weekly' ? 14 : 7;
     
     // Find the start of the current cycle
-    const diff = differenceInDays(date, anchor);
+    const diff = differenceInCalendarDays(date, anchor);
     const cyclesSinceAnchor = Math.floor(diff / cycleDays);
     const start = addDays(anchor, cyclesSinceAnchor * cycleDays);
-    const end = subDays(addDays(start, cycleDays), 1);
+    const end = endOfDay(addDays(start, cycleDays - 1));
     const id = `${format(anchor, 'yyyy-MM-dd')}-${cyclesSinceAnchor}`;
     
     return { start, end, label: `${format(start, 'MMM dd')} - ${format(end, 'MMM dd, yyyy')}`, id };

@@ -405,7 +405,7 @@ export default function App() {
     if (!user || !planningBudget) return;
     const budget = parseFloat(planningBudget);
     if (isNaN(budget)) return;
-    const selectedPeriodId = planningPeriodId || currentPeriod.id;
+    const selectedPeriodId = planningPeriod.id;
     
     if (user.uid === 'guest-user-id') {
       const updatedProfile = profile ? {
@@ -501,7 +501,9 @@ export default function App() {
     setIsSettingPaySchedule(false);
   };
 
+  // Selected ids can be left over from another cycle type, so resolve them to a period that exists now.
   const currentPeriod = availablePeriods.find(p => p.id === viewingPeriodId) || currentPeriodNow;
+  const planningPeriod = availablePeriods.find(p => p.id === planningPeriodId) || currentPeriod;
   const currentPeriodBudget = profile?.budgets?.[currentPeriod.id] ?? 0;
 
   const currentPeriodExpenses = expenses.filter(e => {
@@ -514,6 +516,10 @@ export default function App() {
 
   const totalSpent = currentPeriodExpenses.reduce((acc, curr) => acc + curr.amount, 0);
   const remainingBudget = currentPeriodBudget - totalSpent;
+  const remainingBudgetText = Math.abs(remainingBudget).toLocaleString(undefined, {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2
+  });
   const budgetPercentage = currentPeriodBudget 
     ? Math.min((totalSpent / currentPeriodBudget) * 100, 100) 
     : 0;
@@ -664,9 +670,9 @@ export default function App() {
                   <p className="text-[10px] md:text-xs font-bold text-gray-400 uppercase tracking-[0.2em]">Remaining Budget</p>
                   <p className="text-[9px] md:text-[10px] font-bold text-blue-400 uppercase tracking-widest mt-0.5">{currentPeriod.label}</p>
                 </div>
-                <Select value={viewingPeriodId} onValueChange={setViewingPeriodId}>
+                <Select value={currentPeriod.id} onValueChange={setViewingPeriodId}>
                   <SelectTrigger className="h-9 border-none bg-gray-50 hover:bg-gray-100 rounded-2xl focus:ring-0 text-[10px] md:text-[11px] font-black uppercase tracking-wider text-gray-500 w-full sm:max-w-md transition-colors">
-                    <SelectValue />
+                    <SelectValue>{currentPeriod.label}{isCurrentPeriod && " (Current)"}</SelectValue>
                   </SelectTrigger>
                   <SelectContent className="rounded-2xl border-gray-100 shadow-xl min-w-[280px] sm:min-w-[350px]">
                     {availablePeriods.map((p) => (
@@ -682,8 +688,8 @@ export default function App() {
                 "text-4xl md:text-5xl lg:text-6xl font-black tracking-tighter text-center break-all px-2",
                 remainingBudget < 0 ? "text-red-500" : "text-gray-900"
               )}>
-                {remainingBudget < 0 ? '-' : ''}{profile?.currency || '$'}{Math.abs(remainingBudget).toLocaleString()}
-                <span className="text-xl md:text-2xl text-gray-400 font-normal ml-1 md:ml-2">.00</span>
+                {remainingBudget < 0 ? '-' : ''}{profile?.currency || '$'}{remainingBudgetText.slice(0, -3)}
+                <span className="text-xl md:text-2xl text-gray-400 font-normal">{remainingBudgetText.slice(-3)}</span>
               </h2>
             </div>
             <div className="space-y-6 mt-auto">
@@ -999,11 +1005,11 @@ export default function App() {
                     <Label className="text-[9px] md:text-[10px] font-black uppercase text-gray-400 tracking-widest block mb-1">Budget Planning</Label>
                     <div className="space-y-2">
                       <Select 
-                        value={planningPeriodId || currentPeriod.id} 
+                        value={planningPeriod.id}
                         onValueChange={setPlanningPeriodId}
                       >
-                        <SelectTrigger className="h-8 bg-white border-gray-200 text-[11px] md:text-xs">
-                          <SelectValue />
+                        <SelectTrigger className="max-w-full min-h-8 data-[size=default]:h-auto whitespace-normal bg-white border-gray-200 text-[11px] md:text-xs">
+                          <SelectValue>{planningPeriod.label}</SelectValue>
                         </SelectTrigger>
                         <SelectContent className="rounded-xl border-gray-100">
                           {getRecentPeriods(profile, 0, 6).map((p) => (
@@ -1013,7 +1019,7 @@ export default function App() {
                       </Select>
                       <div className="flex gap-2">
                         <Input 
-                          placeholder={profile?.budgets?.[planningPeriodId || currentPeriod.id] ? `Current: ${profile.budgets[planningPeriodId || currentPeriod.id]}` : "Set Budget"} 
+                          placeholder={profile?.budgets?.[planningPeriod.id] ? `Current: ${profile.budgets[planningPeriod.id]}` : "Set Budget"}
                           className="h-8 bg-white text-[11px] md:text-xs border-gray-200 focus-visible:ring-blue-100"
                           value={planningBudget}
                           onChange={(e) => setPlanningBudget(e.target.value)}
