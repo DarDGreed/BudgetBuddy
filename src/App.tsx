@@ -514,6 +514,10 @@ export default function App() {
 
   const totalSpent = currentPeriodExpenses.reduce((acc, curr) => acc + curr.amount, 0);
   const remainingBudget = currentPeriodBudget - totalSpent;
+  const remainingBudgetText = Math.abs(remainingBudget).toLocaleString(undefined, {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2
+  });
   const budgetPercentage = currentPeriodBudget 
     ? Math.min((totalSpent / currentPeriodBudget) * 100, 100) 
     : 0;
@@ -682,8 +686,8 @@ export default function App() {
                 "text-4xl md:text-5xl lg:text-6xl font-black tracking-tighter text-center break-all px-2",
                 remainingBudget < 0 ? "text-red-500" : "text-gray-900"
               )}>
-                {remainingBudget < 0 ? '-' : ''}{profile?.currency || '$'}{Math.abs(remainingBudget).toLocaleString()}
-                <span className="text-xl md:text-2xl text-gray-400 font-normal ml-1 md:ml-2">.00</span>
+                {remainingBudget < 0 ? '-' : ''}{profile?.currency || '$'}{remainingBudgetText.slice(0, -3)}
+                <span className="text-xl md:text-2xl text-gray-400 font-normal">{remainingBudgetText.slice(-3)}</span>
               </h2>
             </div>
             <div className="space-y-6 mt-auto">
